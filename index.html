@@ -1,0 +1,243 @@
+<!doctype html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>KI-Werkstatt</title>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="icon.png">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="KI-Werkstatt">
+<style>:root{color-scheme:light;padding:env(safe-area-inset-top,0px) 0 env(safe-area-inset-bottom,0px)}body{margin:0}[hidden]{display:none!important}</style>
+</head>
+<body>
+<style>
+/* Layout: eine Spalte, drei Schritte als Reiter: Wissen, Training, Chat */
+:root{--bg:#f3f2f8;--panel:#fff;--fg:#1c1a2b;--muted:#69667f;--line:#d8d5e6;--accent:#5b3fd6;--on:#fff;--soft:#ebe7fb;--err:#b3261e}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#12111a;--panel:#1b1a27;--fg:#ebe9f7;--muted:#9b97b3;--line:#322f45;--accent:#a28bff;--on:#150f33;--soft:#2b2547;--err:#ff8a80;color-scheme:dark}}
+:root[data-theme="dark"]{--bg:#12111a;--panel:#1b1a27;--fg:#ebe9f7;--muted:#9b97b3;--line:#322f45;--accent:#a28bff;--on:#150f33;--soft:#2b2547;--err:#ff8a80;color-scheme:dark}
+*{box-sizing:border-box}
+body{background:var(--bg);color:var(--fg);font:16px/1.5 Inter,-apple-system,sans-serif}
+#app{max-width:640px;margin:0 auto;padding-block:14px 32px;padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px));display:flex;flex-direction:column;gap:12px}
+h1{margin:0;font-size:24px;letter-spacing:-.02em}
+.row{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+section{display:flex;flex-direction:column;gap:12px}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:12px;display:flex;flex-direction:column;gap:8px;min-width:0}
+label{display:flex;flex-direction:column;gap:4px;font-size:13px;color:var(--muted)}
+input,textarea,select{font:16px Inter,-apple-system,sans-serif;color:var(--fg);background:var(--bg);border:1px solid var(--line);border-radius:8px;padding:9px 10px;width:100%;min-width:0}
+textarea{min-height:92px;resize:vertical}
+button,.file{font:600 15px Inter,-apple-system,sans-serif;color:var(--fg);background:var(--panel);border:1px solid var(--line);border-radius:9px;min-height:42px;padding:0 14px;display:inline-flex;align-items:center;justify-content:center}
+button.main{background:var(--accent);border-color:var(--accent);color:var(--on)}
+button:focus-visible,input:focus-visible,textarea:focus-visible,select:focus-visible,.file:focus-within{outline:2px solid var(--accent);outline-offset:1px}
+.tabs button{flex:1}
+.tabs button[aria-selected="true"]{background:var(--soft);border-color:var(--accent);color:var(--accent)}
+.file{position:relative;cursor:pointer}.file input{position:absolute;inset:0;opacity:0}
+canvas{width:100%;height:140px;background:var(--bg);border-radius:8px}
+.msg{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:9px 12px;align-self:flex-start;max-width:90%;white-space:pre-wrap;overflow-wrap:anywhere}
+.msg.me{align-self:flex-end;background:var(--soft)}
+.msg small{display:block;color:var(--muted);font-size:12px}
+#status,.muted{color:var(--muted);font-size:14px;margin:0}
+</style>
+
+<div id="app">
+  <h1>KI-Werkstatt</h1>
+  <label>Name deiner KI<input id="name"></label>
+  <div class="row tabs" role="tablist">
+    <button role="tab" data-s="know">1. Wissen</button>
+    <button role="tab" data-s="train">2. Training</button>
+    <button role="tab" data-s="chat">3. Chat</button>
+  </div>
+
+  <section id="know">
+    <p class="muted">Ein Thema besteht aus Beispielfragen (eine pro Zeile) und einer Antwort. Je mehr verschiedene Beispiele, desto besser versteht dich deine KI.</p>
+    <div id="topics" style="display:flex;flex-direction:column;gap:12px"></div>
+    <button id="add">+ Neues Thema</button>
+  </section>
+
+  <section id="train" hidden>
+    <div class="card">
+      <label>Neuronen in der verborgenen Schicht<select id="hidden"><option>8</option><option>16</option><option>32</option></select></label>
+      <label>Trainingsrunden<select id="rounds"><option>50</option><option>200</option><option>600</option></select></label>
+      <button class="main" id="go">KI trainieren</button>
+      <canvas id="curve" width="600" height="240" aria-label="Fehlerkurve"></canvas>
+      <p id="status">Noch nicht trainiert. Die Kurve zeigt später den Fehler. Sie soll sinken.</p>
+    </div>
+    <div class="card">
+      <b>Deine KI als Datei</b>
+      <div class="row">
+        <button id="export">Als Datei speichern</button>
+        <label class="file">Datei laden<input type="file" id="import" accept=".json,application/json"></label>
+      </div>
+      <p class="muted" id="filemsg">Die Datei enthält dein Wissen und die trainierten Gewichte.</p>
+    </div>
+    <div class="card">
+      <b>Mein Server</b>
+      <label>Adresse<input id="url" type="url" placeholder="https://name.konto.workers.dev" autocapitalize="off" autocorrect="off"></label>
+      <label>Passwort<input id="pw" type="password" autocomplete="current-password"></label>
+      <div class="row"><button id="up">Hochladen</button><button id="down">Vom Server laden</button></div>
+      <p class="muted" id="srvmsg">Das Passwort wird nicht in der App gespeichert.</p>
+    </div>
+  </section>
+
+  <section id="chat" hidden>
+    <button id="clear">Chat leeren</button>
+    <div id="log" style="display:flex;flex-direction:column;gap:8px" aria-live="polite"></div>
+    <form id="form" class="row" style="flex-wrap:nowrap"><input id="q" placeholder="Schreib deiner KI" autocomplete="off"><button class="main">Senden</button></form>
+  </section>
+</div>
+
+<script>
+const $=id=>document.getElementById(id), KEY='kiwerkstatt.v1';
+let S={name:'Meine KI',hidden:'16',rounds:'200',model:null,topics:[
+ {title:'Begrüßung',examples:'hallo\nhi\nguten morgen\nhey du',answer:'Hallo! Schön, dass du da bist.'},
+ {title:'Dynamo',examples:'was ist ein dynamo\nwie funktioniert ein dynamo\nerkläre den dynamo\nwie macht man strom beim radfahren',answer:'Ein Dynamo dreht einen Magneten an einer Spule vorbei. Das wechselnde Magnetfeld erzeugt eine Spannung.'},
+ {title:'Ohmsches Gesetz',examples:'was ist das ohmsche gesetz\nformel für spannung strom widerstand\nwie berechne ich den widerstand',answer:'U = R · I. Also ist R = U / I.'}]};
+try{const d=JSON.parse(localStorage.getItem(KEY));if(d&&d.topics)S=d}catch(e){}
+const save=()=>{try{localStorage.setItem(KEY,JSON.stringify(S))}catch(e){}};
+const stale=()=>{S.model=null;save();$('status').textContent='Wissen geändert. Bitte neu trainieren.'};
+
+/* ---------- Das Netz ---------- */
+// Merkmale: ganze Wörter und Buchstaben-Dreiergruppen (verzeiht Tippfehler)
+function features(text){
+  const out=new Set();
+  for(const w of text.toLowerCase().match(/[a-zäöüß0-9]+/g)||[]){
+    out.add(w);const p=' '+w+' ';
+    for(let i=0;i<p.length-2;i++)out.add('#'+p.slice(i,i+3));
+  }
+  return [...out];
+}
+const vector=(text,vocab)=>{const ix=[];for(const f of features(text)){const i=vocab.indexOf(f);if(i>=0)ix.push(i)}return ix};
+const rnd=()=>(Math.random()-.5)*.5;
+function forward(m,x){
+  const s=1/Math.sqrt(x.length||1);
+  const h=m.b1.map((b,j)=>Math.tanh(b+x.reduce((a,i)=>a+m.w1[j][i]*s,0)));
+  const z=m.b2.map((b,k)=>b+h.reduce((a,v,j)=>a+m.w2[k][j]*v,0));
+  const max=Math.max(...z), e=z.map(v=>Math.exp(v-max)), sum=e.reduce((a,b)=>a+b);
+  return {h,p:e.map(v=>v/sum),s};
+}
+function step(m,x,target,lr){
+  const {h,p,s}=forward(m,x);
+  const d2=p.map((v,k)=>v-(k===target?1:0));
+  const d1=h.map((v,j)=>(1-v*v)*d2.reduce((a,d,k)=>a+d*m.w2[k][j],0));
+  d2.forEach((d,k)=>{m.b2[k]-=lr*d;h.forEach((v,j)=>m.w2[k][j]-=lr*d*v)});
+  d1.forEach((d,j)=>{m.b1[j]-=lr*d;x.forEach(i=>m.w1[j][i]-=lr*d*s)});
+  return -Math.log(p[target]+1e-9);
+}
+
+let busy=false;
+async function train(){
+  if(busy)return;
+  const usable=S.topics.map(t=>({t,ex:t.examples.split('\n').map(x=>x.trim()).filter(Boolean)})).filter(u=>u.ex.length&&u.t.answer.trim());
+  if(usable.length<2){$('status').textContent='Du brauchst mindestens 2 Themen mit Beispielen und Antwort.';return}
+  busy=true;$('go').disabled=true;
+  const vocab=[...new Set(usable.flatMap(u=>u.ex.flatMap(features)))], H=+S.hidden, N=usable.length;
+  const m={vocab,answers:usable.map(u=>u.t.answer),titles:usable.map((u,i)=>u.t.title||'Thema '+(i+1)),
+    w1:Array.from({length:H},()=>vocab.map(rnd)),b1:Array(H).fill(0),
+    w2:Array.from({length:N},()=>Array.from({length:H},rnd)),b2:Array(N).fill(0)};
+  const data=usable.flatMap((u,k)=>u.ex.map(e=>[vector(e,vocab),k]));
+  const rounds=+S.rounds, losses=[];
+  for(let r=0;r<rounds;r++){
+    data.sort(()=>Math.random()-.5);
+    losses.push(data.reduce((a,[x,k])=>a+step(m,x,k,.1),0)/data.length);
+    if(r%10===9||r===rounds-1){draw(losses,rounds);$('status').textContent=`Runde ${r+1} von ${rounds}, Fehler ${losses[r].toFixed(3)}`;await new Promise(requestAnimationFrame)}
+  }
+  const hit=data.filter(([x,k])=>{const p=forward(m,x).p;return p.indexOf(Math.max(...p))===k}).length;
+  S.model=m;save();
+  $('status').textContent=`Fertig. ${hit} von ${data.length} Beispielen richtig. ${vocab.length} Merkmale, ${H*vocab.length+H+N*H+N} Gewichte.`;
+  busy=false;$('go').disabled=false;
+}
+function draw(l,total){
+  const c=$('curve'),g=c.getContext('2d'),max=Math.max(...l);
+  g.clearRect(0,0,c.width,c.height);g.beginPath();
+  l.forEach((v,i)=>{const x=10+i/(total-1)*580,y=230-v/max*220;i?g.lineTo(x,y):g.moveTo(x,y)});
+  g.strokeStyle=getComputedStyle(document.documentElement).getPropertyValue('--accent');g.lineWidth=4;g.stroke();
+}
+
+/* ---------- Oberfläche ---------- */
+function topics(){
+  $('topics').replaceChildren(...S.topics.map((t,i)=>{
+    const c=document.createElement('div');c.className='card';
+    [['title','Thema','input'],['examples','Beispielfragen (eine pro Zeile)','textarea'],['answer','Antwort','textarea']].forEach(([key,text,tag])=>{
+      const l=document.createElement('label'),f=document.createElement(tag);
+      l.textContent=text;f.id=key+i;f.value=t[key];f.oninput=()=>{t[key]=f.value;stale()};l.appendChild(f);c.appendChild(l);
+    });
+    const del=document.createElement('button');del.textContent='Thema löschen';
+    del.onclick=()=>{if(del.textContent!=='Wirklich löschen?'){del.textContent='Wirklich löschen?';return}S.topics.splice(i,1);stale();topics()};
+    c.appendChild(del);return c;
+  }));
+}
+$('add').onclick=()=>{S.topics.push({title:'',examples:'',answer:''});stale();topics();$('title'+(S.topics.length-1)).focus()};
+function show(s){['know','train','chat'].forEach(n=>$(n).hidden=n!==s);document.querySelectorAll('[role=tab]').forEach(b=>b.setAttribute('aria-selected',b.dataset.s===s))}
+document.querySelectorAll('[role=tab]').forEach(b=>b.onclick=()=>show(b.dataset.s));
+function fill(){$('name').value=S.name;$('hidden').value=S.hidden;$('rounds').value=S.rounds;topics()}
+$('name').oninput=()=>{S.name=$('name').value;save()};
+$('hidden').onchange=()=>{S.hidden=$('hidden').value;stale()};
+$('rounds').onchange=()=>{S.rounds=$('rounds').value;save()};
+$('go').onclick=train;
+
+function say(text,me,info){
+  const d=document.createElement('div');d.className='msg'+(me?' me':'');d.textContent=text;
+  if(info){const s=document.createElement('small');s.textContent=info;d.appendChild(s)}
+  $('log').appendChild(d);d.scrollIntoView({block:'nearest'});
+}
+$('form').onsubmit=e=>{
+  e.preventDefault();const q=$('q').value.trim();if(!q)return;$('q').value='';say(q,true);
+  const m=S.model;
+  if(!m){say('Trainiere mich zuerst im Reiter „2. Training“.');return}
+  const x=vector(q,m.vocab), share=x.length/(features(q).length||1), p=forward(m,x).p, k=p.indexOf(Math.max(...p));
+  if(share<.35||p[k]<.55){say('Das habe ich noch nicht gelernt. Bring es mir unter „1. Wissen“ bei.',false,'zu unsicher');return}
+  say(m.answers[k],false,`Thema: ${m.titles[k]}, Sicherheit ${Math.round(p[k]*100)} %`);
+};
+
+$('export').onclick=async()=>{
+  const name=(S.name.replace(/[^\p{L}\p{N} _-]/gu,'').trim()||'Meine KI')+'.json';
+  const file=new File([JSON.stringify(S)],name,{type:'application/json'});
+  try{
+    if(navigator.canShare&&navigator.canShare({files:[file]}))await navigator.share({files:[file]});
+    else{const l=document.createElement('a');l.href=URL.createObjectURL(file);l.download=name;l.click()}
+    $('filemsg').textContent='Datei erstellt.';
+  }catch(e){$('filemsg').textContent='Nicht gespeichert.'}
+};
+$('import').onchange=async()=>{
+  try{
+    const d=JSON.parse(await $('import').files[0].text());
+    if(!Array.isArray(d.topics)||!d.topics.every(t=>typeof t.examples==='string'&&typeof t.answer==='string'))throw 0;
+    S=d;save();fill();$('filemsg').textContent='Geladen.';
+  }catch(e){$('filemsg').textContent='Das ist keine KI-Datei aus dieser Werkstatt.'}
+  $('import').value='';
+};
+$('clear').onclick=()=>$('log').replaceChildren();
+
+/* ---------- Server ---------- */
+const URLKEY='kiwerkstatt.server';
+try{$('url').value=localStorage.getItem(URLKEY)||''}catch(e){}
+async function server(method,body){
+  const url=$('url').value.trim(), pw=$('pw').value;
+  if(/[^\x20-\x7e]/.test(pw)){$('srvmsg').textContent='Das Passwort darf keine Umlaute oder Sonderzeichen wie € enthalten.';return null}
+  if(!url.startsWith('https://')||!pw){$('srvmsg').textContent='Gib Adresse (mit https://) und Passwort ein.';return null}
+  try{localStorage.setItem(URLKEY,url)}catch(e){}
+  $('srvmsg').textContent='Verbinde …';
+  try{
+    const r=await fetch(url,{method,body,headers:{Authorization:pw},cache:'no-store'});
+    const text=await r.text();
+    if(!r.ok){$('srvmsg').textContent='Server sagt: '+text.slice(0,100);return null}
+    return text;
+  }catch(e){$('srvmsg').textContent='Server nicht erreichbar. Prüfe Adresse und Internet.';return null}
+}
+$('up').onclick=async()=>{if(await server('PUT',JSON.stringify(S))!==null)$('srvmsg').textContent='Auf dem Server gespeichert.'};
+$('down').onclick=async()=>{
+  if($('down').textContent!=='Wirklich ersetzen?'){$('down').textContent='Wirklich ersetzen?';$('srvmsg').textContent='Dein Wissen auf diesem Gerät wird überschrieben.';return}
+  $('down').textContent='Vom Server laden';
+  const text=await server('GET');if(text===null)return;
+  try{
+    const d=JSON.parse(text);
+    if(!Array.isArray(d.topics)||!d.topics.every(t=>typeof t.examples==='string'&&typeof t.answer==='string'))throw 0;
+    S=d;save();fill();$('srvmsg').textContent='Vom Server geladen.';
+  }catch(e){$('srvmsg').textContent='Die Daten vom Server sind keine KI-Datei.'}
+};
+fill();show('know');
+say('Hallo! Frag mich etwas, nachdem du mich trainiert hast.');
+</script>
+<script>if('serviceWorker' in navigator)navigator.serviceWorker.register('sw.js')</script>
+</body>
+</html>
