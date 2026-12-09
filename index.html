@@ -29,7 +29,8 @@ textarea{min-height:92px;resize:vertical}
 button,.file{font:600 15px Inter,-apple-system,sans-serif;color:var(--fg);background:var(--panel);border:1px solid var(--line);border-radius:9px;min-height:42px;padding:0 14px;display:inline-flex;align-items:center;justify-content:center}
 button.main{background:var(--accent);border-color:var(--accent);color:var(--on)}
 button:focus-visible,input:focus-visible,textarea:focus-visible,select:focus-visible,.file:focus-within{outline:2px solid var(--accent);outline-offset:1px}
-.tabs button{flex:1}
+.tabs{flex-wrap:nowrap}
+.tabs button{flex:1;padding:0 4px;font-size:13px}
 .tabs button[aria-selected="true"]{background:var(--soft);border-color:var(--accent);color:var(--accent)}
 .file{position:relative;cursor:pointer}.file input{position:absolute;inset:0;opacity:0}
 canvas{width:100%;height:140px;background:var(--bg);border-radius:8px}
@@ -46,6 +47,7 @@ canvas{width:100%;height:140px;background:var(--bg);border-radius:8px}
     <button role="tab" data-s="know">1. Wissen</button>
     <button role="tab" data-s="train">2. Training</button>
     <button role="tab" data-s="chat">3. Chat</button>
+    <button role="tab" data-s="sim">4. Simulation</button>
   </div>
 
   <section id="know">
@@ -77,6 +79,21 @@ canvas{width:100%;height:140px;background:var(--bg);border-radius:8px}
       <div class="row"><button id="up">Hochladen</button><button id="down">Vom Server laden</button></div>
       <p class="muted" id="srvmsg">Das Passwort wird nicht in der App gespeichert.</p>
     </div>
+  </section>
+
+  <section id="sim" hidden>
+    <div class="card">
+      <b>Simulation: Auto ist kaputt</b>
+      <p class="muted">Deine KI bekommt eine Panne mit versteckter Ursache. Prüfen kostet etwas, eine falsche Reparatur mehr. Durch Üben lernt sie, welche Schritte sich lohnen. Das ist ein Spiel mit vereinfachten Regeln, keine Reparaturanleitung.</p>
+      <button class="main" id="simgo">3000 Pannen üben</button>
+      <canvas id="simcurve" width="600" height="240" aria-label="Lernkurve: Punkte pro Panne"></canvas>
+      <p id="simstat" class="muted">Noch nicht geübt. Die Kurve zeigt später die Punkte pro Panne. Sie soll steigen.</p>
+    </div>
+    <div class="card">
+      <button id="simdemo">Fall vorführen</button>
+      <div id="simlog" style="display:flex;flex-direction:column;gap:6px" aria-live="polite"></div>
+    </div>
+    <button id="simreset">Gelerntes zurücksetzen</button>
   </section>
 
   <section id="chat" hidden>
@@ -124,6 +141,19 @@ function step(m,x,target,lr){
   return -Math.log(p[target]+1e-9);
 }
 
+/* Zweite Prüfung: Passen die wichtigen Wörter wirklich zum Thema? */
+const FUELL=new Set('wie wer was wo wann warum ich du er sie es wir bin bist ist sind der die das den dem ein eine einen einem und oder für mit von zu im in am an auf mir mich dir dich man mal bitte kann kannst'.split(' '));
+const words=t=>t.toLowerCase().match(/[a-zäöüß0-9]+/g)||[];
+const grams=w=>{const p=' '+w+' ',g=new Set();for(let i=0;i<p.length-2;i++)g.add(p.slice(i,i+3));return g};
+const alike=(a,b)=>{if(a===b)return true;const x=grams(a),y=grams(b);let n=0;x.forEach(v=>{if(y.has(v))n++});return 2*n/(x.size+y.size)>=.6};
+function fits(question,examples){
+  const q=words(question), key=q.filter(w=>!FUELL.has(w)), lines=examples.split('\n').map(words);
+  // Nur Füllwörter: alle müssen in EINEM Beispiel vorkommen
+  if(!key.length)return q.length>0&&lines.some(l=>q.every(w=>l.includes(w)));
+  const known=lines.flat().filter(w=>!FUELL.has(w));
+  return key.filter(w=>known.some(k=>alike(w,k))).length/key.length>.5;
+}
+
 let busy=false;
 async function train(){
   if(busy)return;
@@ -167,7 +197,7 @@ function topics(){
   }));
 }
 $('add').onclick=()=>{S.topics.push({title:'',examples:'',answer:''});stale();topics();$('title'+(S.topics.length-1)).focus()};
-function show(s){['know','train','chat'].forEach(n=>$(n).hidden=n!==s);document.querySelectorAll('[role=tab]').forEach(b=>b.setAttribute('aria-selected',b.dataset.s===s))}
+let show=function(s){['know','train','chat','sim'].forEach(n=>$(n).hidden=n!==s);document.querySelectorAll('[role=tab]').forEach(b=>b.setAttribute('aria-selected',b.dataset.s===s))}
 document.querySelectorAll('[role=tab]').forEach(b=>b.onclick=()=>show(b.dataset.s));
 function fill(){$('name').value=S.name;$('hidden').value=S.hidden;$('rounds').value=S.rounds;topics()}
 $('name').oninput=()=>{S.name=$('name').value;save()};
@@ -185,7 +215,8 @@ $('form').onsubmit=e=>{
   const m=S.model;
   if(!m){say('Trainiere mich zuerst im Reiter „2. Training“.');return}
   const x=vector(q,m.vocab), share=x.length/(features(q).length||1), p=forward(m,x).p, k=p.indexOf(Math.max(...p));
-  if(share<.35||p[k]<.55){say('Das habe ich noch nicht gelernt. Bring es mir unter „1. Wissen“ bei.',false,'zu unsicher');return}
+  const topic=S.topics.find(t=>t.answer===m.answers[k]);
+  if(share<.35||p[k]<.55||!topic||!fits(q,topic.examples)){say('Das habe ich noch nicht gelernt. Bring es mir unter „1. Wissen“ bei.',false,'zu unsicher');return}
   say(m.answers[k],false,`Thema: ${m.titles[k]}, Sicherheit ${Math.round(p[k]*100)} %`);
 };
 
@@ -235,6 +266,100 @@ $('down').onclick=async()=>{
     S=d;save();fill();$('srvmsg').textContent='Vom Server geladen.';
   }catch(e){$('srvmsg').textContent='Die Daten vom Server sind keine KI-Datei.'}
 };
+/* ---------- Simulation: Auto ist kaputt ---------- */
+// Neue Pannen: einfach einen Eintrag in FAULTS ergänzen und passende Aktion in ACT.
+const FAULTS={
+ batterie:{name:'Batterie leer',sym:'start',licht:'dunkel, kaum Anzeigen',starten:'nur ein schwaches Klicken'},
+ anlasser:{name:'Anlasser defekt',sym:'start',starten:'ein einzelnes lautes Klicken'},
+ tank:{name:'Tank leer',sym:'start',starten:'Motor dreht, geht sofort wieder aus',tank:'leer'},
+ zuendkerzen:{name:'Zündkerzen verschlissen',sym:'start',starten:'Motor dreht und stottert'},
+ reifen:{name:'Reifen platt',sym:'fahrt',reifen:'ein Reifen ist platt'},
+ ueberhitzung:{name:'Motor überhitzt',sym:'warn',temp:'zu heiß, es dampft'}
+};
+const FK=Object.keys(FAULTS);
+const NORMAL={licht:'hell, alles leuchtet normal',starten:'Motor springt normal an',tank:'halb voll',temp:'normal',reifen:'alle in Ordnung'};
+const SYMTEXT={start:'Das Auto springt nicht an.',fahrt:'Das Auto zieht beim Fahren zur Seite.',warn:'Beim Fahren leuchtet eine rote Temperaturwarnung.'};
+const ACT=[
+ {text:'Licht und Instrumente prüfen',look:'licht'},
+ {text:'Starten versuchen',look:'starten'},
+ {text:'Tankanzeige ansehen',look:'tank'},
+ {text:'Temperaturanzeige ansehen',look:'temp'},
+ {text:'Reifen ansehen',look:'reifen'},
+ {text:'Starthilfe geben',fix:'batterie'},
+ {text:'Tanken',fix:'tank'},
+ {text:'Anlasser erneuern lassen',fix:'anlasser'},
+ {text:'Zündkerzen wechseln',fix:'zuendkerzen'},
+ {text:'Reifen wechseln',fix:'reifen'},
+ {text:'Abkühlen lassen und Kühlmittel prüfen',fix:'ueberhitzung'},
+ {text:'Abschleppwagen rufen',tow:true}
+];
+const LOOKS=['licht','starten','tank','temp','reifen'];
+const skey=(sym,obs)=>sym+'|'+LOOKS.map(k=>obs[k]===undefined?'?':obs[k]).join('|');
+function simStep(fault,obs,a){
+  const A=ACT[a];
+  if(A.look){const v=FAULTS[fault][A.look]||NORMAL[A.look];obs[A.look]=v;return{r:-.5,done:false,text:A.text+': '+v}}
+  if(A.tow)return{r:-6,done:true,text:A.text+': Das Auto wird abgeschleppt. Gelöst, aber teuer.'};
+  if(A.fix===fault)return{r:10,done:true,text:A.text+': Behoben! Das Auto läuft wieder.'};
+  return{r:-3,done:false,text:A.text+': Hilft nicht, das war nicht die Ursache.'};
+}
+function pick(q){let best=-Infinity,ids=[];q.forEach((v,i)=>{if(v>best+1e-9){best=v;ids=[i]}else if(Math.abs(v-best)<=1e-9)ids.push(i)});return ids[Math.random()*ids.length|0]}
+function episode(Q,fault,eps,learn,log){
+  const obs={},sym=FAULTS[fault].sym;let total=0,solved=false,n=0;
+  while(n<10){
+    const s=skey(sym,obs),q=Q[s]||(Q[s]=ACT.map(()=>0));
+    const a=Math.random()<eps?Math.random()*ACT.length|0:pick(q);
+    const o=simStep(fault,obs,a);n++;total+=o.r;if(log)log.push(o.text);
+    let target=o.r;
+    if(!o.done){const s2=skey(sym,obs),q2=Q[s2]||(Q[s2]=ACT.map(()=>0));target+=.95*Math.max(...q2)}
+    if(learn)q[a]+=.2*(target-q[a]);
+    if(o.done){solved=true;break}
+  }
+  if(!solved)total-=5;
+  return{total,solved,n};
+}
+function evaluate(Q,count){let sol=0,rew=0,st=0;for(let i=0;i<count;i++){const e=episode(Q,FK[i%FK.length],0,false);sol+=e.solved?1:0;rew+=e.total;st+=e.n}return{sol:sol/count,rew:rew/count,st:st/count}}
+const fmt=e=>`${Math.round(e.sol*100)} % gelöst, Ø ${e.rew.toFixed(1)} Punkte, Ø ${e.st.toFixed(1)} Schritte`;
+function drawSim(v){
+  const c=$('simcurve'),g=c.getContext('2d'),lo=Math.min(...v),hi=Math.max(...v),sp=(hi-lo)||1;
+  g.clearRect(0,0,c.width,c.height);g.beginPath();
+  v.forEach((y,i)=>{const px=10+i/Math.max(1,v.length-1)*580,py=230-(y-lo)/sp*220;i?g.lineTo(px,py):g.moveTo(px,py)});
+  g.strokeStyle=getComputedStyle(document.documentElement).getPropertyValue('--accent');g.lineWidth=4;g.stroke();
+}
+let simBusy=false;
+function simShow(){
+  const l=S.sim&&S.sim.last;
+  $('simstat').textContent=l?`Vorher: ${fmt(l.before)}. Nachher: ${fmt(l.after)}.`:'Noch nicht geübt. Die Kurve zeigt später die Punkte pro Panne. Sie soll steigen.';
+  if(S.sim&&S.sim.curve)drawSim(S.sim.curve);else $('simcurve').getContext('2d').clearRect(0,0,600,240);
+}
+$('simgo').onclick=async()=>{
+  if(simBusy)return;simBusy=true;$('simgo').disabled=true;
+  const sim=S.sim||(S.sim={Q:{}}),Q=sim.Q,total=3000,e0=Object.keys(Q).length?.3:1;
+  const before=evaluate(Q,600),curve=[before.rew];
+  for(let c=0;c<total/100;c++){
+    for(let i=0;i<100;i++){const ep=c*100+i;episode(Q,FK[Math.random()*FK.length|0],Math.max(.05,e0*(1-ep/(total*.6))),true)}
+    curve.push(evaluate(Q,60).rew);drawSim(curve);
+    $('simstat').textContent=`Übung ${(c+1)*100} von ${total} …`;
+    await new Promise(requestAnimationFrame);
+  }
+  sim.curve=curve;sim.last={before,after:evaluate(Q,600)};save();simShow();
+  simBusy=false;$('simgo').disabled=false;
+};
+function simLine(t,b){const d=document.createElement('div');d.className='msg';if(b)d.style.fontWeight='600';d.textContent=t;$('simlog').appendChild(d)}
+$('simdemo').onclick=()=>{
+  const sim=S.sim||(S.sim={Q:{}}),fault=FK[Math.random()*FK.length|0],log=[];
+  const e=episode(sim.Q,fault,0,false,log);
+  $('simlog').replaceChildren();
+  simLine('Problem: '+SYMTEXT[FAULTS[fault].sym],true);
+  log.forEach((t,i)=>simLine('Schritt '+(i+1)+': '+t));
+  simLine((e.solved?'Gelöst':'Aufgegeben')+' nach '+e.n+' Schritten, '+e.total.toFixed(1)+' Punkte. Versteckte Ursache: '+FAULTS[fault].name+'.',true);
+  if(!Object.keys(sim.Q).length)simLine('Sie hat noch nicht geübt und probiert zufällig.');
+};
+$('simreset').onclick=()=>{
+  if($('simreset').textContent!=='Wirklich zurücksetzen?'){$('simreset').textContent='Wirklich zurücksetzen?';return}
+  $('simreset').textContent='Gelerntes zurücksetzen';delete S.sim;save();simShow();$('simlog').replaceChildren();
+};
+const showOrig=show;show=s=>{showOrig(s);if(s==='sim')simShow()};
+document.querySelectorAll('[role=tab]').forEach(b=>b.onclick=()=>show(b.dataset.s));
 fill();show('know');
 say('Hallo! Frag mich etwas, nachdem du mich trainiert hast.');
 </script>
